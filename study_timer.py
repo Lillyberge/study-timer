@@ -320,6 +320,46 @@ def reopen_subject(subject_id):  # Function to make a finished subject active ag
     update_statistics()  # Update statistics
 
 
+def delete_subject_permanently(subject_id, parent):  # Function to delete a finished subject and all its time for good; returns True if deleted
+    subject = get_subject_by_id(app_data, subject_id)  # Find the subject
+
+    if subject is None or not subject["archived"]:  # Only finished subjects can be deleted
+        return False
+
+    logged_seconds = calculate_total_logged_seconds(app_data, subject_id)  # Time that will disappear
+
+    should_delete = messagebox.askyesno(
+        "Slett fag for godt",
+        (
+            f'Vil du slette "{subject["name"]}" for godt?\n\n'
+            f"All tid på faget ({format_hours_minutes(logged_seconds)}) blir slettet "
+            "og forsvinner fra statistikken.\n\n"
+            "Dette kan ikke angres."
+        ),
+        icon="warning",
+        parent=parent
+    )  # Ask for confirmation, since this cannot be undone
+
+    if not should_delete:  # Stop if the user chooses No
+        return False
+
+    app_data["subjects"] = [
+        other_subject for other_subject in app_data["subjects"]
+        if other_subject["id"] != subject_id
+    ]  # Remove the subject
+
+    app_data["sessions"] = [
+        session for session in app_data["sessions"]
+        if session["subject_id"] != subject_id
+    ]  # Remove all logged sessions for the subject
+
+    save_data(app_data)  # Save the change
+
+    update_statistics()  # Update statistics
+
+    return True
+
+
 def open_add_subject_dialog():  # Function to show a small window for adding or reopening subjects
     dialog = tk.Toplevel(window)  # Create a separate small window
     dialog.title("Legg til fag")
@@ -400,7 +440,7 @@ def open_add_subject_dialog():  # Function to show a small window for adding or 
 
         ttk.Label(
             dialog_frame,
-            text="Åpne et fag igjen for å fortsette der du slapp.",
+            text="Åpne et fag igjen for å fortsette der du slapp,\neller slett det for godt.",
             style="Subtitle.TLabel"
         ).pack(
             anchor="w",
@@ -445,6 +485,18 @@ def open_add_subject_dialog():  # Function to show a small window for adding or 
                 command=reopen_and_close,
                 style="Toolbar.TButton"
             ).grid(row=row_index, column=2, pady=3)
+
+            def delete_and_refresh(subject_id=subject["id"]):  # Runs when SLETT is pressed
+                if delete_subject_permanently(subject_id, dialog):
+                    dialog.destroy()  # Close the window...
+                    open_add_subject_dialog()  # ...and open it again so the list is updated
+
+            ttk.Button(
+                finished_card,
+                text="SLETT",
+                command=delete_and_refresh,
+                style="Toolbar.TButton"
+            ).grid(row=row_index, column=3, padx=(6, 0), pady=3)
 
     ttk.Button(
         dialog_frame,
