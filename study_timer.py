@@ -137,7 +137,7 @@ def update_statistics():  # Function to update daily, weekly and all-time statis
             )  # Add the subject to the weekly overview
 
         if not subject["archived"] or total_seconds > 0:
-            archived_text = " (arkivert)" if subject["archived"] else ""
+            archived_text = " (avsluttet)" if subject["archived"] else ""
 
             total_lines.append(
                 f'{subject["name"]}{archived_text}: {format_hours_minutes(total_seconds)}'
@@ -229,43 +229,59 @@ def select_subject(subject_id):  # Function to switch to another subject
     update_subject_display()  # Update the subject name and total time
 
 
-def add_subject():  # Function to add a new subject
+def add_subject():  # Function that opens the window for adding a new subject or reopening a finished one
     active_subjects = get_active_subjects(app_data)  # Get all active subjects
 
     if len(active_subjects) >= MAX_ACTIVE_SUBJECTS:  # Check if five subjects already exist
         messagebox.showwarning(
             "Maks antall fag",
-            "Du kan ha maksimalt 5 aktive fag."
+            f"Du kan ha maksimalt {MAX_ACTIVE_SUBJECTS} aktive fag."
         )
 
         return
 
-    subject_name = simpledialog.askstring(
-        "Legg til fag",
-        "Hva skal faget hete?"
-    )  # Ask the user for the new subject name
+    open_add_subject_dialog()  # Show the window
 
-    if subject_name is None:  # Stop if the user presses Cancel
-        return
 
+def create_subject(subject_name, parent):  # Function to create a new subject; returns True if something was added
     subject_name = subject_name.strip()  # Remove unnecessary spaces
 
     if not subject_name:  # Check if the entered name is empty
         messagebox.showwarning(
             "Ugyldig navn",
-            "Faget må ha et navn."
+            "Faget må ha et navn.",
+            parent=parent
         )
 
-        return
+        return False
 
-    for subject in active_subjects:  # Check all active subjects
+    for subject in get_active_subjects(app_data):  # Check all active subjects
         if subject["name"].lower() == subject_name.lower():  # Check for duplicate names
             messagebox.showwarning(
                 "Faget finnes allerede",
-                "Du har allerede et aktivt fag med dette navnet."
+                "Du har allerede et aktivt fag med dette navnet.",
+                parent=parent
             )
 
-            return
+            return False
+
+    for subject in app_data["subjects"]:  # Check if a finished subject already has this name
+        if subject["archived"] and subject["name"].lower() == subject_name.lower():
+            should_reopen = messagebox.askyesno(
+                "Faget finnes fra før",
+                (
+                    f'Du har et avsluttet fag som heter "{subject["name"]}".\n\n'
+                    "Vil du åpne det igjen? Da fortsetter statistikken der du slapp.\n\n"
+                    "Velg Nei for å lage et helt nytt fag med samme navn."
+                ),
+                parent=parent
+            )  # Ask whether to continue the old subject instead of starting from zero
+
+            if should_reopen:
+                reopen_subject(subject["id"])
+                return True
+
+            break
 
     new_subject = {
         "id": uuid4().hex,
@@ -279,6 +295,179 @@ def add_subject():  # Function to add a new subject
 
     refresh_subject_buttons()  # Show the new subject
     update_statistics()  # Update statistics
+
+    return True
+
+
+def reopen_subject(subject_id):  # Function to make a finished subject active again
+    global current_subject_id
+
+    subject = get_subject_by_id(app_data, subject_id)  # Find the subject
+
+    if subject is None:
+        return
+
+    subject["archived"] = False  # Show the subject on the main screen again (its old sessions were never deleted)
+
+    if not timer_running and elapsed_seconds == 0:  # Only switch subject if no session is in progress
+        current_subject_id = subject_id  # Select the reopened subject
+        app_settings["selected_subject_id"] = current_subject_id
+
+    save_data(app_data)  # Save the change
+
+    refresh_subject_buttons()  # Show the subject button again
+    update_subject_display()  # Update the timer card
+    update_statistics()  # Update statistics
+
+
+def open_add_subject_dialog():  # Function to show a small window for adding or reopening subjects
+    dialog = tk.Toplevel(window)  # Create a separate small window
+    dialog.title("Legg til fag")
+    dialog.configure(bg=BACKGROUND_COLOR)
+    dialog.resizable(False, False)
+    dialog.transient(window)  # Keep the small window on top of the main window
+
+    dialog.geometry(
+        f"+{window.winfo_x() + 40}+{window.winfo_y() + 80}"
+    )  # Place it over the main window
+
+    dialog_frame = ttk.Frame(
+        dialog,
+        style="App.TFrame",
+        padding=16
+    )  # Container for everything in the small window
+
+    dialog_frame.pack(
+        fill="both",
+        expand=True
+    )
+
+    ttk.Label(
+        dialog_frame,
+        text="NYTT FAG",
+        style="Section.TLabel"
+    ).pack(anchor="w")
+
+    entry_row = ttk.Frame(
+        dialog_frame,
+        style="App.TFrame"
+    )  # Row with the name field and the add button
+
+    entry_row.pack(
+        fill="x",
+        pady=(4, 0)
+    )
+
+    name_entry = ttk.Entry(
+        entry_row,
+        width=24
+    )  # Field where the name of the new subject is written
+
+    name_entry.pack(
+        side="left",
+        fill="x",
+        expand=True
+    )
+
+    def submit_new_subject():  # Runs when LEGG TIL or Enter is pressed
+        if create_subject(name_entry.get(), dialog):
+            dialog.destroy()  # Close the window when the subject was added
+
+    ttk.Button(
+        entry_row,
+        text="LEGG TIL",
+        command=submit_new_subject,
+        style="Secondary.TButton"
+    ).pack(
+        side="left",
+        padx=(6, 0)
+    )
+
+    finished_subjects = [
+        subject for subject in reversed(app_data["subjects"])
+        if subject["archived"]
+    ]  # Finished subjects, newest first
+
+    if finished_subjects:
+        ttk.Label(
+            dialog_frame,
+            text="AVSLUTTEDE FAG",
+            style="Section.TLabel"
+        ).pack(
+            anchor="w",
+            pady=(18, 0)
+        )
+
+        ttk.Label(
+            dialog_frame,
+            text="Åpne et fag igjen for å fortsette der du slapp.",
+            style="Subtitle.TLabel"
+        ).pack(
+            anchor="w",
+            pady=(0, 6)
+        )
+
+        finished_card = ttk.Frame(
+            dialog_frame,
+            style="Card.TFrame",
+            padding=(10, 6)
+        )  # White card listing the finished subjects
+
+        finished_card.pack(fill="x")
+
+        finished_card.columnconfigure(
+            0,
+            weight=1
+        )  # Let the names take the free space
+
+        for row_index, subject in enumerate(finished_subjects):
+            ttk.Label(
+                finished_card,
+                text=subject["name"],
+                style="CardText.TLabel"
+            ).grid(row=row_index, column=0, sticky="w", pady=3)
+
+            ttk.Label(
+                finished_card,
+                text=format_hours_minutes(
+                    calculate_total_logged_seconds(app_data, subject["id"])
+                ),
+                style="MutedCardText.TLabel"
+            ).grid(row=row_index, column=1, sticky="e", padx=(12, 10))  # How much time was logged on the subject
+
+            def reopen_and_close(subject_id=subject["id"]):  # Runs when ÅPNE IGJEN is pressed
+                reopen_subject(subject_id)
+                dialog.destroy()
+
+            ttk.Button(
+                finished_card,
+                text="ÅPNE IGJEN",
+                command=reopen_and_close,
+                style="Toolbar.TButton"
+            ).grid(row=row_index, column=2, pady=3)
+
+    ttk.Button(
+        dialog_frame,
+        text="AVBRYT",
+        command=dialog.destroy,
+        style="Secondary.TButton"
+    ).pack(
+        anchor="e",
+        pady=(16, 0)
+    )
+
+    name_entry.bind(
+        "<Return>",
+        lambda event: submit_new_subject()
+    )  # Pressing Enter adds the subject
+
+    dialog.bind(
+        "<Escape>",
+        lambda event: dialog.destroy()
+    )  # Pressing Escape closes the window
+
+    name_entry.focus_set()  # Put the cursor in the name field
+    dialog.grab_set()  # Block the main window until this one is closed
 
 
 def rename_subject():  # Function to rename the currently selected subject
@@ -365,7 +554,8 @@ def archive_subject():  # Function to archive the selected subject
         "Fjern fag",
         (
             f'Vil du fjerne "{subject["name"]}" fra hovedskjermen?\n\n'
-            "Tid du allerede har logget på faget blir ikke slettet."
+            "Tiden du har logget og statistikken beholdes. "
+            "Du kan åpne faget igjen under «+ Legg til fag»."
         )
     )  # Ask for confirmation
 
