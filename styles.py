@@ -261,6 +261,34 @@ OTHER_SUBJECT_COLOR = "#898781"  # Grey used if there are more subjects than col
 GRID_COLOR = "#e1e0d9"  # Very light grey for the chart's helper lines
 
 
+def get_subject_color(app_data, subject_id):  # Function to find a subject's color (always the same color for the same subject)
+    for subject_index, subject in enumerate(app_data["subjects"]):
+        if subject["id"] != subject_id:
+            continue
+
+        if subject.get("color"):  # Use the color the subject has saved
+            return subject["color"]
+
+        if subject_index < len(SUBJECT_COLORS):  # Older subjects without a saved color keep their old color
+            return SUBJECT_COLORS[subject_index]
+
+    return OTHER_SUBJECT_COLOR  # Grey if the subject has no color of its own
+
+
+def pick_free_subject_color(app_data):  # Function to choose a color for a new subject that no active subject uses
+    used_colors = {
+        get_subject_color(app_data, subject["id"]).lower()
+        for subject in app_data["subjects"]
+        if not subject["archived"]
+    }  # Colors already used by subjects on the main screen
+
+    for color in SUBJECT_COLORS:
+        if color.lower() not in used_colors:
+            return color
+
+    return SUBJECT_COLORS[len(app_data["subjects"]) % len(SUBJECT_COLORS)]  # All colors are used, so reuse one
+
+
 def configure_statistics_styles():  # Function to configure the styles used on the statistics page
     style = ttk.Style()  # Get the ttk Style object
 

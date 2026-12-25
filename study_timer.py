@@ -20,7 +20,7 @@ from data_manager import (
 )  # Import data functions from our own data_manager module
 
 from settings_manager import load_settings, save_settings  # Import functions for saving application preferences
-from styles import BACKGROUND_COLOR, configure_styles  # Import the application's visual style configuration
+from styles import BACKGROUND_COLOR, configure_styles, pick_free_subject_color  # Import the application's visual style configuration
 from statistics_page import StatisticsPage  # Import the page with the detailed statistics
 
 
@@ -162,10 +162,6 @@ def update_statistics():  # Function to update daily, weekly and all-time statis
         text="\n".join(daily_lines)
     )  # Display today's statistics
 
-    today_label.config(
-        text=f"I dag: {format_hours_minutes(daily_grand_total)}"
-    )  # Display today's total in the timer card, so it is visible in compact mode too
-
     weekly_statistics_label.config(
         text="\n".join(weekly_lines)
     )  # Display the weekly statistics
@@ -286,8 +282,9 @@ def create_subject(subject_name, parent):  # Function to create a new subject; r
     new_subject = {
         "id": uuid4().hex,
         "name": subject_name,
-        "archived": False
-    }  # Create the new subject
+        "archived": False,
+        "color": pick_free_subject_color(app_data)
+    }  # Create the new subject with a color that is not already in use
 
     app_data["subjects"].append(new_subject)  # Add the subject to application data
 
@@ -1175,17 +1172,6 @@ total_label = ttk.Label(
 
 total_label.pack(
     pady=(16, 0)
-)
-
-
-today_label = ttk.Label(
-    timer_card,
-    text="",
-    style="MutedCardText.TLabel"
-)  # Create the label showing today's total study time
-
-today_label.pack(
-    pady=(2, 0)
 )
 
 

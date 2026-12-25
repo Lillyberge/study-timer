@@ -1,22 +1,24 @@
 import tkinter as tk
 from tkinter import ttk  # Import ttk for more modern-looking interface elements
+from tkinter import colorchooser  # Import the system's color picker for choosing your own color
 from datetime import date, timedelta  # Import date tools for calculating weeks and days
 from math import ceil  # Import ceil to round the chart's scale up to a whole step
 
 from data_manager import (
     calculate_daily_totals_by_subject,
     get_first_session_date,
-    get_subject_by_id
+    get_subject_by_id,
+    save_data
 )  # Import data functions from our own data_manager module
 
 from styles import (
     CARD_COLOR,
     GRID_COLOR,
     MUTED_TEXT_COLOR,
-    OTHER_SUBJECT_COLOR,
     SUBJECT_COLORS,
     TEXT_COLOR,
-    configure_statistics_styles
+    configure_statistics_styles,
+    get_subject_color
 )  # Import colors and styles for the statistics page
 
 
@@ -69,6 +71,7 @@ class StatisticsPage:  # A class keeps all the widgets and data for the statisti
         self.week_start = get_week_start(date.today())  # Start by showing the current week
         self.hover_index = None  # Which day of the week the mouse is over (None = none)
         self.slot_width = 0  # Width of each day in the chart, set when the chart is drawn
+        self.color_window = None  # The small window for choosing a subject color (None = not open)
 
         configure_statistics_styles()  # Prepare the styles used on this page
 
@@ -236,7 +239,7 @@ class StatisticsPage:  # A class keeps all the widgets and data for the statisti
 
         ttk.Label(
             week_card,
-            text="Hold musen over en dag for å se detaljer",
+            text="Hold musen over en dag for å se detaljer.\nTrykk på et fag for å endre fargen.",
             style="MutedCardText.TLabel"
         ).pack(
             anchor="w",
@@ -372,11 +375,113 @@ class StatisticsPage:  # A class keeps all the widgets and data for the statisti
 
 
     def get_subject_color(self, subject_id):  # Function to find a subject's color (always the same color for the same subject)
-        for subject_index, subject in enumerate(self.app_data["subjects"]):
-            if subject["id"] == subject_id and subject_index < len(SUBJECT_COLORS):
-                return SUBJECT_COLORS[subject_index]
+        return get_subject_color(self.app_data, subject_id)
 
-        return OTHER_SUBJECT_COLOR  # Grey if the subject has no color of its own
+
+    def open_color_picker(self, subject_id):  # Function to show a small window for choosing a subject's color
+        subject = get_subject_by_id(self.app_data, subject_id)
+
+        if subject is None:
+            return
+
+        if self.color_window is not None and self.color_window.winfo_exists():
+            self.color_window.destroy()  # Only one color window at a time
+
+        window = self.frame.winfo_toplevel()  # The main window
+
+        picker = tk.Toplevel(window)  # Create the small window
+        picker.title("Velg farge")
+        picker.configure(bg=CARD_COLOR)
+        picker.resizable(False, False)
+        picker.transient(window)  # Keep it on top of the main window
+
+        picker.geometry(
+            f"+{window.winfo_pointerx() - 20}+{window.winfo_pointery() + 15}"
+        )  # Open it right next to the mouse
+
+        self.color_window = picker
+
+        content = ttk.Frame(
+            picker,
+            style="Card.TFrame",
+            padding=14
+        )  # Container for everything in the small window
+
+        content.pack(fill="both", expand=True)
+
+        ttk.Label(
+            content,
+            text=f"Farge for {subject['name']}",
+            style="StatisticsTitle.TLabel"
+        ).pack(anchor="w", pady=(0, 8))
+
+        swatch_row = ttk.Frame(
+            content,
+            style="Card.TFrame"
+        )  # Row of color squares to choose from
+
+        swatch_row.pack(anchor="w")
+
+        current_color = self.get_subject_color(subject_id).lower()
+
+        for color in SUBJECT_COLORS:
+            swatch = tk.Canvas(
+                swatch_row,
+                width=26,
+                height=26,
+                background=CARD_COLOR,
+                highlightthickness=0,
+                cursor="hand2"
+            )  # One clickable color square
+
+            if color.lower() == current_color:
+                swatch.create_rectangle(0, 0, 26, 26, fill="", outline=TEXT_COLOR, width=2)  # Ring around the chosen color
+
+            swatch.create_rectangle(4, 4, 22, 22, fill=color, outline="")
+
+            swatch.bind(
+                "<Button-1>",
+                lambda event, chosen=color: self.set_subject_color(subject_id, chosen)
+            )  # Choose this color when clicked
+
+            swatch.pack(side="left", padx=1)
+
+        def choose_own_color():  # Runs when EGEN FARGE is pressed
+            result = colorchooser.askcolor(
+                color=self.get_subject_color(subject_id),
+                title=f"Egen farge for {subject['name']}",
+                parent=picker
+            )  # Open the system's color picker
+
+            if result[1] is not None:  # Stop if the user pressed Cancel
+                self.set_subject_color(subject_id, result[1])
+
+        ttk.Button(
+            content,
+            text="EGEN FARGE …",
+            command=choose_own_color,
+            style="Toolbar.TButton"
+        ).pack(anchor="w", pady=(10, 0))
+
+        picker.bind(
+            "<Escape>",
+            lambda event: picker.destroy()
+        )  # Pressing Escape closes the window
+
+
+    def set_subject_color(self, subject_id, color):  # Function to save a new color for a subject and redraw the chart
+        subject = get_subject_by_id(self.app_data, subject_id)
+
+        if subject is None:
+            return
+
+        subject["color"] = color  # Remember the color in the study data
+        save_data(self.app_data)  # Save it, so the color is the same next time
+
+        if self.color_window is not None and self.color_window.winfo_exists():
+            self.color_window.destroy()  # Close the small window
+
+        self.update_week()  # Redraw the chart and the list with the new color
 
 
     def get_subject_order(self, subject_id):  # Function to sort subjects the same way everywhere (the order they were added)
@@ -623,25 +728,36 @@ class StatisticsPage:  # A class keeps all the widgets and data for the statisti
 
             color_dot = tk.Canvas(
                 self.legend_frame,
-                width=10,
-                height=10,
+                width=12,
+                height=12,
                 background=CARD_COLOR,
-                highlightthickness=0
-            )  # Small colored square that matches the bar color
+                highlightthickness=0,
+                cursor="hand2"
+            )  # Small colored square that matches the bar color (click it to change the color)
 
             color_dot.create_rectangle(
-                0, 0, 10, 10,
+                0, 0, 12, 12,
                 fill=self.get_subject_color(subject_id),
                 outline=""
             )
 
             color_dot.grid(row=row_index, column=0, padx=(0, 8), pady=2)
 
-            ttk.Label(
+            name_label = ttk.Label(
                 self.legend_frame,
                 text=subject_name,
-                style="CardText.TLabel"
-            ).grid(row=row_index, column=1, sticky="w")
+                style="CardText.TLabel",
+                cursor="hand2"
+            )
+
+            name_label.grid(row=row_index, column=1, sticky="w")
+
+            if subject is not None:
+                for clickable in (color_dot, name_label):
+                    clickable.bind(
+                        "<Button-1>",
+                        lambda event, chosen_id=subject_id: self.open_color_picker(chosen_id)
+                    )  # Clicking the color or the name opens the color window
 
             ttk.Label(
                 self.legend_frame,
